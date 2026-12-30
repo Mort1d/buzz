@@ -1,0 +1,54 @@
+name: lab
+on:
+  push:
+    branches: ['lab/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BUZZ_DISABLE_TELEMETRY: true
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fix, main]
+        part: ['tests/widgets', 'tests --ignore=tests/widgets']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - if: matrix.code == 'main'
+        run: git checkout 584018a1c86b01692bbfdd2bfa5576a64c879583 -- buzz
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: jakoch/install-vulkan-sdk-action@v1.6.0
+        with:
+          vulkan_version: 1.4.309.0
+          cache: true
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: ffmpeg -loglevel error -i ./testdata/audio-long.mp3 ./testdata/audio-long.wav
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libyaml-dev libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libxcb-cursor0 libportaudio2 gettext libpulse0 libgl1-mesa-dev libvulkan-dev spirv-headers ccache pulseaudio
+          pulseaudio -D --exit-idle-time=-1 --disallow-exit -n --load=module-native-protocol-unix --load=module-null-sink --load=module-always-sink
+          pulseaudio --check
+      - run: uv sync
+      - name: Build
+        run: uv run make buzz/whisper_cpp ctc_forced_aligner_ext
+      - name: Test
+        shell: bash
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          set -o pipefail
+          uv run pytest -vv -o log_cli=0 --maxfail=1000 --tb=short --benchmark-skip ${{ matrix.part }} 2>&1 | tee test.log
+      - name: Summary
+        if: always()
+        run: grep -aE "^(FAILED|ERROR) |=.*(passed|failed).* in " test.log | tail -n 60
