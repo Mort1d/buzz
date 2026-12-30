@@ -73,7 +73,7 @@ class TranscriptionService:
     def update_transcription_as_completed(self, id: UUID, segments: List[Segment]):
         with self._transaction():
             self.transcription_dao.update_transcription_as_completed(id)
-            self._insert_segments(id, segments)
+            self._replace_segments(id, segments)
 
     def copy_transcription_with_segments(
         self, id: UUID, segments: List[Segment]
@@ -89,6 +89,11 @@ class TranscriptionService:
 
     def _transaction(self):
         return transaction(self.transcription_segment_dao.db)
+
+    def _replace_segments(self, id: UUID, segments: List[Segment]):
+        # A restarted transcription can have segments of an earlier run
+        self.transcription_segment_dao.delete_segments(id)
+        self._insert_segments(id, segments)
 
     def _insert_segments(self, id: UUID, segments: List[Segment]):
         # Call inside _transaction(): without one each insert waits for its own
@@ -121,7 +126,7 @@ class TranscriptionService:
     def update_transcription_as_skipped(self, id: UUID, segments: List[Segment]):
         with self._transaction():
             self.transcription_dao.update_transcription_as_skipped(id)
-            self._insert_segments(id, segments)
+            self._replace_segments(id, segments)
 
     def find_completed_transcription_by_filename(self, filename: str):
         return self.transcription_dao.find_completed_transcription_by_filename(filename)
@@ -136,8 +141,7 @@ class TranscriptionService:
 
     def replace_transcription_segments(self, id: UUID, segments: List[Segment]):
         with self._transaction():
-            self.transcription_segment_dao.delete_segments(id)
-            self._insert_segments(id, segments)
+            self._replace_segments(id, segments)
 
     def get_transcription_segments(self, transcription_id: UUID):
         return self.transcription_segment_dao.get_segments(transcription_id)

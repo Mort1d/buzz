@@ -345,6 +345,24 @@ class TestInsertSegmentsTransactionWithDatabase:
         segments = service.get_transcription_segments(transcription_id)
         assert [segment.text for segment in segments] == ["old"]
 
+    @pytest.mark.parametrize("first_status", ["completed", "skipped"])
+    @pytest.mark.parametrize("second_status", ["completed", "skipped"])
+    def test_result_of_a_restart_replaces_the_earlier_segments(
+        self, service, transcription_id, first_status, second_status
+    ):
+        save = {
+            "completed": service.update_transcription_as_completed,
+            "skipped": service.update_transcription_as_skipped,
+        }
+        save[first_status](transcription_id, [Segment(0, 100, "old")])
+        service.reset_transcription_for_restart(transcription_id)
+
+        save[second_status](transcription_id, [Segment(0, 100, "new")])
+
+        segments = service.get_transcription_segments(transcription_id)
+        assert [segment.text for segment in segments] == ["new"]
+        assert service.get_transcription(transcription_id).status == second_status
+
     def test_failed_completion_leaves_status_and_segments_unchanged(
         self, service, transcription_id
     ):
